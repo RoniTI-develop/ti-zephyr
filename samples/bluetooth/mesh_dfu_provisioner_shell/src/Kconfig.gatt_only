@@ -1,0 +1,8 @@
+# Add to the sample's Kconfig (before 'source "Kconfig.zephyr"'):
+config APP_GATT_ONLY
+	bool "GATT-only (phone-like) test mode"
+	depends on BT_MESH_PROXY_CLIENT
+	help
+	  Adds 'dfup gatt-only on|off'. When on, mesh traffic goes only over the
+	  GATT proxy connection, like a phone. Implemented in the sample with
+	  linker --wrap; no Zephyr core file is changed. Test only.

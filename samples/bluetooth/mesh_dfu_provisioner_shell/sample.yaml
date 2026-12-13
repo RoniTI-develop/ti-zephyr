@@ -1,0 +1,10 @@
+sample:
+  name: Bluetooth Mesh DFU Provisioner Shell
+tests:
+  sample.bluetooth.mesh_dfu_provisioner_shell:
+    harness: bluetooth
+    platform_allow:
+      - lp_em_cc2745r10_q1/cc2745r10_q1
+    integration_platforms:
+      - lp_em_cc2745r10_q1/cc2745r10_q1
+    tags: bluetooth
