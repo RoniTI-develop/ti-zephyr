@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Mesh DFU provisioner shell"
+
+config APP_GATT_ONLY
+	bool "GATT-only (phone-like) test mode"
+	depends on BT_MESH_PROXY_CLIENT
+	help
+	  Adds 'dfup gatt-only on|off'. When on, mesh traffic goes only over the
+	  GATT proxy connection, like a phone. Implemented in the sample with
+	  linker --wrap; no Zephyr core file is changed. Test only.
+
+config APP_NET_WATCH
+	bool "Passive network monitor (dfup net-watch)"
+	depends on BT_MESH
+	default y
+	help
+	  Adds 'dfup net-watch [clear]': lists every source address heard on the network
+	  with its last sequence number, how often the sequence went backwards and how many
+	  PDUs the replay protection list rejected. A source whose sequence goes backwards
+	  is marked DUPLICATE? (another node with the same address and keys).
+	  'dfup prov-gatt' refuses an address that is active but not in the CDB, unless
+	  'force' is given. Implemented in the sample with linker --wrap; no Zephyr core
+	  file is changed.
+
+config APP_NET_WATCH_ENTRIES
+	int "Number of source addresses tracked by dfup net-watch"
+	depends on APP_NET_WATCH
+	default 16
+	range 2 128
+	help
+	  Each entry uses 24 bytes of RAM. The oldest entry is replaced when the table is full.
+
+config APP_NET_WATCH_BACK_GAP
+	int "Sequence drop that counts as a second counter"
+	depends on APP_NET_WATCH
+	default 256
+	range 9 65535
+	help
+	  A source is flagged DUPLICATE? when its sequence number drops by more than this
+	  3 times within 60 s. Relayed and late copies of one node arrive tens behind,
+	  so a small value gives false alarms on a busy node such as the Distributor.
+
+config APP_NET_WATCH_CHECK_MS
+	int "Default listening time of dfup addr-check, in ms"
+	depends on APP_NET_WATCH
+	default 5000
+	range 500 60000
+	help
+	  A Low Power Node answers only after its next poll, so give it enough time.
+	  Can be overridden per call: dfup addr-check <addr> [app_idx] [ms].
+
+source "Kconfig.zephyr"

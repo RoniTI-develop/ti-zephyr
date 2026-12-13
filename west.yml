@@ -51,6 +51,8 @@ manifest:
       - tf-psa-crypto
       - trusted-firmware-m
       - zcbor
+      - segger
+      - percepio
   self:
     path: ti-zephyr
     west-commands: scripts/west-commands.yml

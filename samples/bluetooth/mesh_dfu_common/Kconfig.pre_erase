@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_DFU_PRE_ERASE
+	bool "Erase the DFU image area in the background, one sector at a time"
+	help
+	  The stock BLOB flash erase runs in the BT RX thread, so HCI events are dropped while the
+	  SPI NOR erases. With this option the image area is erased from the system work queue when
+	  the DFU starts (one 4 KB sector per step, then APP_DFU_ERASE_GAP_MS). Needs
+	  SPI_NOR_FLASH_LAYOUT_PAGE_SIZE=4096 and BT_MESH_BLOB_BLOCK_SIZE_MIN as a multiple of 4096.
+	  The erase sleeps inside the system work queue thread, so it delays other users of the
+	  system work queue by up to one sector erase (~50 ms) per step.
+
+config APP_DFU_ERASE_GAP_MS
+	int "Gap between two background sector erases (ms)"
+	default 10
+	range 0 1000
+	depends on APP_DFU_PRE_ERASE
+	help
+	  Time the system work queue is left alone between two sector erases.

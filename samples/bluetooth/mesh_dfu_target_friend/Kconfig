@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Mesh DFU Friend target"
+
+rsource "../mesh_dfu_common/Kconfig.pre_erase"
+
+source "Kconfig.zephyr"

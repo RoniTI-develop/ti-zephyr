@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Mesh DFU LPN target"
+
+config APP_DFU_FAST_POLL_MS
+	int "Friend poll interval during DFU (ms)"
+	default 200
+	range 100 2000
+	help
+	  While a DFU transfer is active the LPN polls its Friend every this
+	  many milliseconds, so BLOB chunks queued by the Friend are fetched
+	  quickly. Normal (slow) polling resumes when the transfer ends.
+
+rsource "../mesh_dfu_common/Kconfig.pre_erase"
+
+source "Kconfig.zephyr"

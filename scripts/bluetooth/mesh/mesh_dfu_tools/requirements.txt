@@ -1,0 +1,11 @@
+# Optional dependencies for BLE Mesh DFU Firmware Archive Generator
+# Install with: pip install -r requirements.txt
+
+# For proper AES-CMAC composition hash (falls back to CRC32 placeholder if not available)
+cryptography
+
+# For converting Intel HEX to binary (falls back to objcopy if not available)
+intelhex
+
+# For ELF parsing (currently uses defaults if not available)
+pyelftools
