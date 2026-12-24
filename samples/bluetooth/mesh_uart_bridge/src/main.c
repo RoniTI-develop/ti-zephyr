@@ -27,6 +27,32 @@
 #include "board.h"
 #include "uart_bridge_model.h"
 
+#include <psa/crypto.h>
+
+static void psa_probe(void)
+{
+	psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
+	psa_key_id_t id = PSA_KEY_ID_NULL;
+	uint8_t pub[65];
+	size_t len;
+	psa_status_t st;
+
+	st = psa_crypto_init();
+	printk("psa_crypto_init: %d\n", (int)st);
+
+	psa_set_key_usage_flags(&a, PSA_KEY_USAGE_DERIVE);
+	psa_set_key_algorithm(&a, PSA_ALG_ECDH);
+	psa_set_key_type(&a, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+	psa_set_key_bits(&a, 256);
+
+	st = psa_generate_key(&a, &id);
+	printk("psa_generate_key: %d\n", (int)st);
+	if (st == PSA_SUCCESS) {
+		st = psa_export_public_key(id, pub, sizeof(pub), &len);
+		printk("psa_export_public_key: %d\n", (int)st);
+		psa_destroy_key(id);
+	}
+}
 static const struct shell *uart_shell;
 
 static void attention_on(const struct bt_mesh_model *mod)
@@ -212,7 +238,7 @@ int main(void)
 		printk("UART shell backend not available\n");
 		return 0;
 	}
-
+	psa_probe();
 	/* Initialize the Bluetooth Subsystem */
 	err = bt_enable(bt_ready);
 	if (err) {
