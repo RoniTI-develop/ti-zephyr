@@ -14,6 +14,7 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device.h>
 
 LOG_MODULE_REGISTER(dfu_target, LOG_LEVEL_INF);
 
@@ -75,11 +76,30 @@ BUILD_ASSERT(CONFIG_BT_MESH_BLOB_BLOCK_SIZE_MIN % ERASE_SECTOR == 0,
 static struct bt_mesh_blob_io blob_io_wrap;
 
 static struct k_work_delayable erase_work;
+
+/* The erase work runs on the system work queue, or on its own queue (APP_DFU_ERASE_OWN_WQ) so
+ * that users of the system work queue (the Friend timers) are not held during a sector erase.
+ */
+#ifdef CONFIG_APP_DFU_ERASE_OWN_WQ
+BUILD_ASSERT(CONFIG_APP_DFU_ERASE_WQ_PRIO >= 0 &&
+             CONFIG_APP_DFU_ERASE_WQ_PRIO <= K_LOWEST_APPLICATION_THREAD_PRIO,
+             "APP_DFU_ERASE_WQ_PRIO must be a preemptible priority");
+
+static K_THREAD_STACK_DEFINE(erase_wq_stack, CONFIG_APP_DFU_ERASE_WQ_STACK_SIZE);
+static struct k_work_q erase_wq;
+#define ERASE_WQ (&erase_wq)
+#else
+#define ERASE_WQ (&k_sys_work_q)
+#endif
 static const struct flash_area *erase_fa;
 static K_MUTEX_DEFINE(erase_lock);
 static size_t erase_next, erase_end, consumed_end;
 static size_t erase_limit;     /* image area size: slot size rounded down to a sector */
 static bool erase_active;      /* background work is running / scheduled */
+#ifdef CONFIG_APP_DFU_ERASE_PACED
+/* The erase handler is running (read without the lock by wrap_wr, a stale value is harmless) */
+static volatile bool erase_running;
+#endif
 static bool erase_session;     /* a DFU was started with begin(); not set after a recover */
 static uint32_t erase_t0;
 static uint32_t erase_count;
@@ -89,8 +109,14 @@ static void erase_work_fn(struct k_work *work)
     uint32_t sectors, ms;
     int err = 0;
 
+#ifdef CONFIG_APP_DFU_ERASE_PACED
+    erase_running = true;
+#endif
     k_mutex_lock(&erase_lock, K_FOREVER);
     if (!erase_active) {
+#ifdef CONFIG_APP_DFU_ERASE_PACED
+        erase_running = false;
+#endif
         k_mutex_unlock(&erase_lock);
         return;
     }
@@ -113,13 +139,23 @@ static void erase_work_fn(struct k_work *work)
                 (unsigned)erase_next, err);
         erase_active = false;
     } else if (erase_next < erase_end) {
-        k_work_schedule(&erase_work, K_MSEC(CONFIG_APP_DFU_ERASE_GAP_MS));
+#ifdef CONFIG_APP_DFU_ERASE_PACED
+        /* Idle fallback: the next sector is normally erased right after the next chunk write
+         * (wrap_wr). This timer only keeps the erase moving when no chunk arrives.
+         */
+        k_work_schedule_for_queue(ERASE_WQ, &erase_work, K_MSEC(CONFIG_APP_DFU_ERASE_IDLE_MS));
+#else
+        k_work_schedule_for_queue(ERASE_WQ, &erase_work, K_MSEC(CONFIG_APP_DFU_ERASE_GAP_MS));
+#endif
     } else {
         erase_active = false;
         sectors = erase_count;
         ms = k_uptime_get_32() - erase_t0;
         LOG_INF("bg erase done %u sectors in %u ms", sectors, ms);
     }
+#ifdef CONFIG_APP_DFU_ERASE_PACED
+    erase_running = false;
+#endif
     k_mutex_unlock(&erase_lock);
 }
 
@@ -153,7 +189,7 @@ static void erase_begin(struct net_buf_simple *metadata)
     erase_active = erase_end > 0;
     LOG_INF("bg erase start size=%u", (unsigned)size);
     if (erase_active) {
-        k_work_reschedule(&erase_work, K_NO_WAIT);
+        k_work_reschedule_for_queue(ERASE_WQ, &erase_work, K_NO_WAIT);
     }
     k_mutex_unlock(&erase_lock);
 }
@@ -168,7 +204,7 @@ static void erase_extend(size_t blob_size)
         erase_end = want;
         if (!erase_active && erase_next < erase_end) {
             erase_active = true;
-            k_work_reschedule(&erase_work, K_NO_WAIT);
+            k_work_reschedule_for_queue(ERASE_WQ, &erase_work, K_NO_WAIT);
         }
     }
     k_mutex_unlock(&erase_lock);
@@ -246,6 +282,15 @@ static int wrap_wr(const struct bt_mesh_blob_io *io, const struct bt_mesh_blob_x
                    const struct bt_mesh_blob_block *block, const struct bt_mesh_blob_chunk *chunk)
 {
     bool was_active = erase_active;
+#ifdef CONFIG_APP_DFU_TIMING_LOG
+    enum pm_device_state pm_state = PM_DEVICE_STATE_ACTIVE;
+    const struct device *fdev = erase_fa ? flash_area_get_device(erase_fa) : NULL;
+
+    /* Suspended before the write: the SPI NOR is runtime-resumed by this write */
+    if (IS_ENABLED(CONFIG_PM_DEVICE) && fdev) {
+        (void)pm_device_state_get(fdev, &pm_state);
+    }
+#endif
     uint32_t t0 = k_uptime_get_32();
     int err = STOCK_IO->wr(STOCK_IO, xfer, block, chunk);
     uint32_t dt = k_uptime_get_32() - t0;
@@ -254,6 +299,22 @@ static int wrap_wr(const struct bt_mesh_blob_io *io, const struct bt_mesh_blob_x
         LOG_DBG("wr blk %u chunk @%ld waited %u ms for the bg erase", block->number,
                 (long)chunk->offset, dt);
     }
+#ifdef CONFIG_APP_DFU_ERASE_PACED
+    /* Paced erase: one sector right after a successful chunk write, while the cursor has more.
+     * Skipped while a sector is being erased, so two erases never run back to back.
+     */
+    if (err == 0 && erase_active && !erase_running && erase_next < erase_end) {
+        k_work_reschedule_for_queue(ERASE_WQ, &erase_work, K_NO_WAIT);
+    }
+#endif
+#ifdef CONFIG_APP_DFU_TIMING_LOG
+    if (dt > 5U) {
+        LOG_INF("wr blk %u chunk @%ld size %u: %u ms, nor %s, bg erase %s, err %d",
+                block->number, (long)chunk->offset, (unsigned)chunk->size, dt,
+                pm_state == PM_DEVICE_STATE_SUSPENDED ? "resumed" : "active",
+                was_active ? "active" : "idle", err);
+    }
+#endif
 
     return err;
 }
@@ -628,6 +689,14 @@ int dfu_target_init(struct bt_mesh_blob_io_flash *fs)
         size_t area = erase_fa->fa_size;
 
         erase_limit = area > fs->offset ? ROUND_DOWN(area - fs->offset, ERASE_SECTOR) : 0;
+#ifdef CONFIG_APP_DFU_ERASE_OWN_WQ
+        /* Named, so it shows up in the thread analyzer output (needs CONFIG_THREAD_NAME) */
+        const struct k_work_queue_config erase_wq_cfg = { .name = "dfu_erase_wq" };
+
+        k_work_queue_init(&erase_wq);
+        k_work_queue_start(&erase_wq, erase_wq_stack, K_THREAD_STACK_SIZEOF(erase_wq_stack),
+                           CONFIG_APP_DFU_ERASE_WQ_PRIO, &erase_wq_cfg);
+#endif
     }
     blob_io_wrap.open = wrap_open;
     blob_io_wrap.close = wrap_close;

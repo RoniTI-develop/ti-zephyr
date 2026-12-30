@@ -5,6 +5,8 @@ tests:
     harness: bluetooth
     platform_allow:
       - lp_em_cc2340r53
+      - lp_em_cc2341r10
+      - lp_em_cc2745r10_q1/cc2745r10_q1
     integration_platforms:
       - qemu_x86
     tags: bluetooth

@@ -16,4 +16,54 @@ config APP_DFU_ERASE_GAP_MS
 	range 0 1000
 	depends on APP_DFU_PRE_ERASE
 	help
-	  Time the system work queue is left alone between two sector erases.
+	  Time the erase work queue is left alone between two sector erases. Not used with
+	  APP_DFU_ERASE_PACED.
+
+config APP_DFU_ERASE_OWN_WQ
+	bool "Run the background erase on its own work queue"
+	depends on APP_DFU_PRE_ERASE
+	help
+	  Submit the erase work to a dedicated work queue thread instead of the system work queue.
+	  The SPI NOR erase sleeps ~50 ms per 4 KB sector inside the work handler, which holds the
+	  system work queue (e.g. the Friend timers) for that time. Costs one thread stack
+	  (APP_DFU_ERASE_WQ_STACK_SIZE) plus the thread control block.
+
+config APP_DFU_ERASE_WQ_STACK_SIZE
+	int "Stack size of the erase work queue thread"
+	default 1024
+	depends on APP_DFU_ERASE_OWN_WQ
+
+config APP_DFU_ERASE_WQ_PRIO
+	int "Priority of the erase work queue thread"
+	default 12
+	range 0 14
+	depends on APP_DFU_ERASE_OWN_WQ
+	help
+	  Preemptible priority (0 = highest preemptible, 14 = lowest application priority with the
+	  default NUM_PREEMPT_PRIORITIES). Keep it lower in urgency (larger) than BT RX (8) and the
+	  mesh adv thread (7).
+
+config APP_DFU_TIMING_LOG
+	bool "Log slow BLOB flash chunk writes (debug)"
+	depends on APP_DFU_PRE_ERASE
+	help
+	  Log every chunk write that takes more than 5 ms: block, offset, time in ms, whether the
+	  SPI NOR was runtime-suspended before the write (so the write resumed it) and whether the
+	  background erase was running. Needs the log at INF level. Debug only.
+
+config APP_DFU_ERASE_PACED
+	bool "Pace the background erase with the chunk writes"
+	depends on APP_DFU_PRE_ERASE
+	help
+	  Erase one 4 KB sector right after each successful BLOB chunk write (while the erase
+	  cursor has sectors left) instead of free-running with APP_DFU_ERASE_GAP_MS. A sector
+	  erase then starts when the flash was just used and does not collide with the write that
+	  would otherwise wait for it. If no chunk is written for APP_DFU_ERASE_IDLE_MS, one sector
+	  is erased anyway, so the erase also moves during pauses and between blocks. Block Start
+	  still checks that its sectors are erased and erases inline if they are not.
+
+config APP_DFU_ERASE_IDLE_MS
+	int "Idle time before the paced erase moves on by itself (ms)"
+	default 1000
+	range 10 60000
+	depends on APP_DFU_ERASE_PACED
