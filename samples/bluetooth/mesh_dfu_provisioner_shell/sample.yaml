@@ -8,3 +8,28 @@ tests:
     integration_platforms:
       - lp_em_cc2745r10_q1/cc2745r10_q1
     tags: bluetooth
+  # MCUboot built by sysbuild (overwrite-only, slot1 in external SPI NOR). One merged hex to program.
+  # Slot overlay: mesh_dfu_common/overlays/offchip_slots_d8000.overlay (app) + sysbuild/mcuboot.overlay.
+  sample.bluetooth.mesh_dfu_provisioner_shell.mcuboot_offchip_v1:
+    sysbuild: true
+    build_only: true
+    extra_args:
+      - SNIPPET="ti-spi-nor-secondary-app"
+      - mcuboot_SNIPPET="ti-spi-nor-secondary-bl"
+      - EXTRA_DTC_OVERLAY_FILE="../mesh_dfu_common/overlays/offchip_slots_d8000.overlay"
+    platform_allow:
+      - lp_em_cc2745r10_q1/cc2745r10_q1
+    tags: bluetooth
+  sample.bluetooth.mesh_dfu_provisioner_shell.mcuboot_offchip_v2:
+    sysbuild: true
+    build_only: true
+    extra_args:
+      - SNIPPET="ti-spi-nor-secondary-app"
+      - mcuboot_SNIPPET="ti-spi-nor-secondary-bl"
+      - EXTRA_DTC_OVERLAY_FILE="../mesh_dfu_common/overlays/offchip_slots_d8000.overlay"
+    extra_configs:
+      - CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION="2.0.0+0"
+      - CONFIG_BT_DEVICE_NAME="Zephyr v2 Mesh DFU Provisioner Shell"
+    platform_allow:
+      - lp_em_cc2745r10_q1/cc2745r10_q1
+    tags: bluetooth

@@ -1,0 +1,34 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Slot size 0xD8000 for the off-chip (SPI NOR slot1) MCUboot layout of CC2745R10.
+ *
+ * WHY THIS FILE EXISTS: the ti-spi-nor-secondary-app/-bl snippets (zephyr/snippets, file
+ * boards/lp_em_cc27xx_spi_nor_secondary.overlay) set both slots to 0xDA000, so slot0 ends at
+ * 0xE6000 and overlaps storage_partition (0xE4000-0xE8000), where this sample keeps the mesh
+ * settings (NVS). In overwrite-only mode MCUboot (boot_copy_image, MCUBOOT_OVERWRITE_ONLY_FAST)
+ * erases the slot0 sectors the new image needs, plus the LAST sector of slot0 (the trailer,
+ * 0xE5800-0xE6000 with a 0xDA000 slot) and writes the image magic there. That last sector lies
+ * inside storage_partition, so an update can corrupt the NVS data. With 0xD8000 slot0 ends at
+ * 0xE4000 and the trailer sector is 0xE3800-0xE4000.
+ *
+ * REMOVE THIS FILE (and the sysbuild/mcuboot.overlay + EXTRA_DTC_OVERLAY_FILE entries)
+ * once the ti-spi-nor-secondary snippets use a slot size that ends at or before 0xE4000.
+ *
+ * Used ONLY by the sysbuild MCUboot test cases (sample.yaml), by BOTH images, after the snippet overlays:
+ *   app:     EXTRA_DTC_OVERLAY_FILE in the test case extra_args
+ *   MCUboot: <sample>/sysbuild/mcuboot.overlay, which includes this file
+ * App and MCUboot must see identical slot0/slot1 addresses and sizes.
+ */
+
+&slot0_partition {
+	reg = <0x0000c000 0x000d8000>;
+};
+
+&slot1_partition {
+	reg = <0x00000000 0x000d8000>;
+};
